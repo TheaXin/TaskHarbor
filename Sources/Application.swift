@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 import ServiceManagement
-import Combine
 
 private final class HarborPanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -10,12 +9,12 @@ private final class HarborPanel: NSPanel {
 
 @MainActor final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let defaults = UserDefaults.standard
+    private let presenter = ResultPresenter()
     private var board: Board!
     private var panel: HarborPanel!
     private var status: NSStatusItem!
     private var watcher: DispatchSourceFileSystemObject?
     private var heartbeat: Timer?
-    private var updates: AnyCancellable?
     private var positioning = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -28,7 +27,7 @@ private final class HarborPanel: NSPanel {
             .trimmingCharacters(in:.whitespacesAndNewlines)
         let path = local.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath:$0,isDirectory:true) : nil }
         board = Board(root:root,source:path)
-        board.pinned = defaults.bool(forKey:"pinned")
+        board.positionLocked = defaults.object(forKey:"positionLocked") as? Bool ?? true
         board.autoStart = SMAppService.mainApp.status == .enabled
         status = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
         status.button?.target = self
@@ -37,17 +36,24 @@ private final class HarborPanel: NSPanel {
         board.changePin = { [weak self] in self?.togglePin() }
         board.changeLogin = { [weak self] in self?.toggleLogin() }
         board.statusChanged = { [weak self] in self?.refreshStatus() }
+        board.announce = { [weak self] record in
+            self?.presenter.show(record) { [weak self] in
+                self?.reveal()
+                self?.board.showResults()
+            }
+        }
         board.refresh()
-        let initial = NSRect(x:0,y:0,width:372,height:height)
+        let initial = NSRect(x:0,y:0,width:344,height:height)
         panel = HarborPanel(contentRect:initial,styleMask:[.borderless,.nonactivatingPanel],
                             backing:.buffered,defer:false)
         panel.isFloatingPanel = false
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.isMovableByWindowBackground = true
+        panel.minSize = initial.size
+        panel.maxSize = initial.size
         panel.collectionBehavior = [.canJoinAllSpaces,.stationary,.ignoresCycle]
         panel.delegate = self
         let host = NSHostingView(rootView:Widget(board:board))
@@ -57,14 +63,11 @@ private final class HarborPanel: NSPanel {
         var point = NSPoint(x:area.minX+24,y:area.maxY-32)
         if let saved = defaults.string(forKey:"position") { point = NSPointFromString(saved) }
         position(point)
-        updates = board.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.resize() }
-        }
         listen()
         scheduleClock()
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(wake),
             name:NSWorkspace.didWakeNotification,object:nil)
-        applyLevel()
+        applyPlacement()
         panel.orderFrontRegardless()
     }
 
@@ -101,14 +104,10 @@ private final class HarborPanel: NSPanel {
     private func position(_ top: NSPoint) {
         guard let screen = NSScreen.screens.first(where:{$0.frame.contains(top)}) ?? NSScreen.main else { return }
         let a = screen.visibleFrame
-        let origin = NSPoint(x:max(a.minX,min(a.maxX-372,top.x)),y:max(a.minY,min(a.maxY-height,top.y-height)))
+        let origin = NSPoint(x:max(a.minX,min(a.maxX-344,top.x)),y:max(a.minY,min(a.maxY-height,top.y-height)))
         positioning = true
-        panel.setFrame(NSRect(origin:origin,size:NSSize(width:372,height:height)),display:true)
+        panel.setFrame(NSRect(origin:origin,size:NSSize(width:344,height:height)),display:true)
         positioning = false
-    }
-    private func resize() {
-        guard let panel, abs(panel.frame.height-height)>0.5 else { return }
-        position(NSPoint(x:panel.frame.minX,y:panel.frame.maxY))
     }
     func windowDidMove(_ note: Notification) {
         if !positioning, let frame = panel?.frame {
@@ -118,11 +117,14 @@ private final class HarborPanel: NSPanel {
     func applicationDidChangeScreenParameters(_ notification:Notification) {
         if let frame = panel?.frame { position(NSPoint(x:frame.minX,y:frame.maxY)) }
     }
-    private func applyLevel() {
-        panel.level = board.pinned ? .floating : NSWindow.Level(rawValue:NSWindow.Level.normal.rawValue-1)
+    private func applyPlacement() {
+        panel.level = NSWindow.Level(rawValue:NSWindow.Level.normal.rawValue-1)
+        panel.isMovable = !board.positionLocked
+        panel.isMovableByWindowBackground = !board.positionLocked
     }
-    func windowDidResignKey(_ notification:Notification) { applyLevel() }
+    func windowDidResignKey(_ notification:Notification) { applyPlacement() }
     @objc func reveal() {
+        board.showLog = false
         board.refresh()
         if board.realOpen > 0 {
             if board.preview { board.demo() }
@@ -130,7 +132,7 @@ private final class HarborPanel: NSPanel {
             board.selected = nil
         }
         position(NSPoint(x:panel.frame.minX,y:panel.frame.maxY))
-        panel.level = .floating
+        applyPlacement()
         panel.makeKeyAndOrderFront(nil)
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
@@ -167,9 +169,9 @@ private final class HarborPanel: NSPanel {
         }
     }
     private func togglePin() {
-        board.pinned.toggle()
-        defaults.set(board.pinned,forKey:"pinned")
-        applyLevel()
+        board.positionLocked.toggle()
+        defaults.set(board.positionLocked,forKey:"positionLocked")
+        applyPlacement()
     }
     private func toggleLogin() {
         do {
@@ -192,7 +194,7 @@ private final class HarborPanel: NSPanel {
         b.image = NSImage(systemSymbolName:symbol,accessibilityDescription:"任务港")
         b.image?.isTemplate = true
         b.imagePosition = .imageLeading
-        b.title = count>0 ? " \(count)" : ""
+        b.title = (count>0 ? " \(count)" : "") + (board.unreadCount > 0 ? " •" : "")
         b.toolTip = "任务港 · \(count) 项待处理" + (board.problem.map { " · "+$0 } ?? "")
     }
 }
@@ -247,6 +249,39 @@ private final class HarborPanel: NSPanel {
         precondition(board.totalOpen == 2 && board.totalDone == 0)
         board.demo()
         precondition(board.totalOpen == 0 && board.totalDone == 0)
+        // Static fixtures exercise the layout and can never invoke the live bridge.
+        let failures = [0,1].map { i in
+            Incident(id:"sample-" + String(i),source:"Mac",title:"桌面整理",
+                     scheduledAt:board.sampleTime(8,0)-i*86400,severity:"failure",
+                     reason:"执行中断或失败",action:"查看日检记录")
+        }
+        let sample = Feed(version:1,updatedAt:now,monitored:12,issues:[],events:failures)
+        try JSONEncoder().encode(sample).write(to:monitor.appendingPathComponent("feed.json"))
+        board.refresh()
+        for (i,incident) in failures.enumerated() {
+            let route = RequestRoute(thread:UUID().uuidString.lowercased(),
+               destination:"桌面整理复核",retry:i==0,prompt:"请先核对日志，避免重复执行。",
+               fingerprint:"demo",receipt:"")
+            board.routes[incident.id] = route
+            board.sendRequest(incident,shown:route)
+            precondition(board.busy == nil && board.route(incident)?.url?.host == "threads")
+        }
+        try save(Widget(board:board,forPrint:true),".build/requests.png")
+        let issue = Outcome(code:"blocked",label:"未发送",detail:"对话被占用，可复制并打开",at:0,waiting:false)
+        board.routes[failures[0].id]?.feedback = issue
+        board.routes[failures[1].id]?.feedback = Outcome(code:"review",label:"核对已回复",detail:"只读核对，未请求重跑",at:0,waiting:false)
+        board.routes[failures[1].id]?.receipt = "sent"
+        try save(Widget(board:board,forPrint:true),".build/results.png")
+        try save(ResultNotice(name:"桌面整理",result:issue,onView:{},dismiss:{}),".build/notice.png")
+        board.log = failures.enumerated().map { idx,incident in
+            ResultRecord(key:"sample-" + String(idx),ident:incident.id,thread:"",title:incident.title,
+                         scheduled:incident.scheduledAt,at:0,retry:idx==0,info:board.routes[incident.id]!.feedback!)
+        }
+        board.showLog = true
+        try save(Widget(board:board,forPrint:true),".build/log.png")
+        board.showLog = false
+        board.selected = failures[0].id
+        try save(Widget(board:board,forPrint:true),".build/detail.png")
         try save(HarborArt(icon:true).frame(width:824,height:824)
             .clipShape(RoundedRectangle(cornerRadius:182,style:.continuous))
             .shadow(color:.black.opacity(0.25),radius:24,y:15)

@@ -10,9 +10,21 @@ import AppKit
     private var feed: Feed?
     private var previewDone = Set<String>()
     private var examples: [Incident] = []
+    @Published var routes: [String:RequestRoute] = [:]
+    @Published var busy: String?
+    @Published var actionNote: [String:String] = [:]
+    @Published var log: [ResultRecord] = []
+    @Published var unreadCount = 0
+    @Published var showLog = false
+    var announce: (ResultRecord)->Void = { _ in }
+    var cycle = 0
+    var lastResultCheck = 0
+    var unhandled: [Incident] { store.open }
+    var routeVersion: Int?
+    var routeDay: Date?
     @Published var preview = false
     @Published var history = false
-    @Published var pinned = false
+    @Published var positionLocked = false
     @Published var problem: String?
     @Published var didRefresh = false
     @Published var selected: String?
@@ -36,13 +48,7 @@ import AppKit
         guard let cloud = feed?.chatgpt, cloud.checkedAt > 0 else { return "ChatGPT 尚未同步" }
         return "ChatGPT 上次核对 " + formatted(cloud.checkedAt) + " · 活动 " + String(cloud.active) + " 项"
     }
-    var panelHeight: CGFloat {
-        if !upcoming.isEmpty { return 200 + CGFloat(min(3, upcoming.count)) * 38 }
-
-        if items.isEmpty { return 254 }
-        if items.count == 1 && selected == nil { return alarm == nil ? 201 : 230 }
-        return 314
-    }
+    let panelHeight: CGFloat = 344
     var statusChanged: () -> Void = {}
     var changePin: () -> Void = {}
     var changeLogin: () -> Void = {}
@@ -77,6 +83,7 @@ import AppKit
 
     func refresh(manual: Bool = false) {
         defer {
+            loadRoutes(feed,manual:manual)
             statusChanged()
             if manual {
                 didRefresh = true
@@ -119,8 +126,9 @@ import AppKit
             statusChanged()
         } catch { problem = error.localizedDescription }
     }
-    func flip() { selected = nil; history.toggle() }
+    func flip() { showLog = false; selected = nil; history.toggle() }
     func demo() {
+        showLog = false
         selected = nil
         history = false
         previewDone.removeAll()
@@ -138,9 +146,9 @@ import AppKit
         c.year = 2026; c.month = 5; c.day = 8; c.hour = hour; c.minute = minute
         return Int((Calendar.current.date(from:c) ?? Date()).timeIntervalSince1970)
     }
-    func copy(_ item: Incident) {
+    func copy(_ item: Incident, request: Bool = false) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(item.title,forType:.string)
+        NSPasteboard.general.setString(request ? (route(item)?.prompt ?? item.title) : item.title,forType:.string)
         copied = true
         DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { self.copied = false }
     }

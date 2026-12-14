@@ -309,6 +309,21 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(upcoming[0], upcoming[1])
         self.assertEqual(set(upcoming[0]), {"source", "title", "scheduledAt"})
 
+    def test_intermediate_preview_is_not_a_receipt(self):
+        at = int(dt.datetime.combine(dt.date.today(), dt.time(8)).timestamp())
+        log = self.root/"desktop.jsonl"
+        preview = dict(at=dt.datetime.fromtimestamp(at).isoformat(), preview={"desktop":1})
+        marker = dict(last=str(dt.date.today()),status="started")
+        log.write_text(json.dumps(preview)+"\n")
+        for status, expected in [("started","running"),("ok","ok"),("error","执行中断或失败")]:
+            marker["status"] = status
+            (self.root/"desktop.json").write_text(json.dumps(marker))
+            rows = list(watch.daily({"daily_dir":str(self.root)}, "desktop", 8, "桌面整理", at-60, at+5))
+            self.assertEqual(rows[0][3],expected)
+        log.write_text(json.dumps(dict(malformed=True))+"\n")
+        with self.assertRaises(KeyError):
+            list(watch.daily({"daily_dir":str(self.root)}, "desktop", 8, "桌面整理", at-60, at+5))
+
     def test_daily_schedule_not_required_to_read_failures(self):
         import plistlib
         from unittest.mock import patch

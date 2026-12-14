@@ -24,3 +24,7 @@ settings.required
 *.bak
 *.pem
 *.key
+
+requests/
+attempts/
+results/

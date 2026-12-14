@@ -5,11 +5,11 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 FILES = """
 .gitignore Info.plist README.md
-Sources/Application.swift Sources/Board.swift Sources/HarborArt.swift Sources/Inbox.swift Sources/Widget.swift
+Sources/Actions.swift Sources/Application.swift Sources/Board.swift Sources/HarborArt.swift Sources/Inbox.swift Sources/Widget.swift
 Tests/InboxTests.swift
-monitor/watch.py monitor/test_monitor.py monitor/chatgpt.py monitor/test_chatgpt.py monitor/install.py monitor/test_install.py
+monitor/requests_local.py monitor/test_requests_local.py monitor/watch.py monitor/test_monitor.py monitor/chatgpt.py monitor/test_chatgpt.py monitor/install.py monitor/test_install.py
 scripts/build.sh scripts/package.sh scripts/test.sh scripts/swiftc.sh scripts/bundle.py
-Docs/feed.md Docs/clear.png Docs/review.png
+Docs/feed.md Docs/clear.png Docs/review.png Docs/requests.png Docs/results.png Docs/notice.png
 """.split()
 
 

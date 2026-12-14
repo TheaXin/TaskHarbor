@@ -1,10 +1,45 @@
 import SwiftUI
+import AppKit
+
+private struct Frost: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .hudWindow
+        view.state = .active
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 31
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        return view
+    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+private struct HarborGlass: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduce
+    let preview: Bool
+    var body: some View {
+        ZStack {
+            if reduce || preview {
+                Color(0x4567DF)
+            } else {
+                Frost().opacity(0.12)
+                Color(0x5279FF,0.30)
+            }
+            LinearGradient(colors:[.white.opacity(0.045),.white.opacity(0.018),Color(0x86ACFF,0.06)],
+                           startPoint:.topLeading,endPoint:.bottomTrailing)
+        }.allowsHitTesting(false)
+    }
+}
+
 
 private let light = Color(0xF4F7FB)
-private let quiet = Color(0xABC1CD)
-private let mint = Color(0x76E4C5)
-private let amber = Color(0xFFCB7B)
-private let coral = Color(0xFF947C)
+private let quiet = Color(0xEBF1FF,0.94)
+private let mint = Color(0xDCEBFF)
+private let amber = Color(0xFFE4A3)
+private let coral = Color(0xFFD0BE)
 
 struct ToolButton: View {
     let icon: String
@@ -27,33 +62,44 @@ struct Widget: View {
     var forPrint = false
     var body: some View {
         VStack(spacing:0) {
-            header.frame(height:52)
-            if let alarm = board.alarm, !board.items.isEmpty {
+            header.frame(height:48)
+            if let alarm = board.alarm, !board.items.isEmpty, !board.showLog {
                 warning(alarm)
             }
-            if let item = board.items.first(where: { $0.id == board.selected }) {
+            if board.showLog {
+                if board.log.isEmpty {
+                    Text("暂无处理结果").frame(maxHeight:.infinity)
+                } else if forPrint || board.log.count <= 2 {
+                    resultRows.frame(maxHeight:.infinity,alignment:.top)
+                } else {
+                    ScrollView(.vertical,showsIndicators:false) { resultRows }
+                }
+            } else if let item = board.items.first(where: { $0.id == board.selected }) {
                 detail(item)
             } else if let first = board.upcoming.first {
                 schedule(first)
             } else if board.items.isEmpty {
-                empty
+                empty.frame(maxHeight:.infinity)
             } else if forPrint || (board.items.count<=2 && board.alarm == nil) {
                 rows.frame(maxHeight:.infinity,alignment:.top)
             } else {
-                ScrollView(.vertical,showsIndicators:true) { rows }
+                ScrollView(.vertical,showsIndicators:false) { rows }
             }
-            footer.frame(height:44)
+            footer.frame(height:40)
         }
         .padding(.horizontal,14)
-        .frame(width:372,height:board.panelHeight)
-        .background(LinearGradient(colors:[Color(0x192C3A),Color(0x101D29)],startPoint:.topLeading,endPoint:.bottomTrailing))
-        .clipShape(RoundedRectangle(cornerRadius:23,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:23,style:.continuous).strokeBorder(Color.white.opacity(0.14)))
+        .frame(width:344,height:board.panelHeight)
+        .background(HarborGlass(preview:forPrint))
+        .clipShape(RoundedRectangle(cornerRadius:31,style:.continuous))
+        .overlay(RoundedRectangle(cornerRadius:31,style:.continuous).strokeBorder(LinearGradient(colors:[.white.opacity(0.44),.white.opacity(0.1),.white.opacity(0.32)], startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.85))
         .foregroundColor(light).environment(\.colorScheme,.dark)
     }
     var header: some View {
         HStack(spacing:5) {
-            if board.selected != nil {
+            if board.showLog {
+                ToolButton(icon:"chevron.left",tip:"返回列表"){ board.showLog = false }
+                Text("处理结果").font(.system(size:16,weight:.semibold))
+            } else if board.selected != nil {
                 ToolButton(icon:"chevron.left",tip:"返回列表"){ board.selected = nil }
                 Text("任务详情").font(.system(size:16,weight:.semibold))
             } else {
@@ -75,8 +121,8 @@ struct Widget: View {
                 }
             }
             Spacer(minLength:0)
-            ToolButton(icon:board.pinned ? "pin.fill" : "pin",tip:board.pinned ? "取消置顶" : "置顶显示",
-                       tint:board.pinned ? mint : quiet,run:board.changePin)
+            ToolButton(icon:board.positionLocked ? "lock.fill" : "lock.open",tip:board.positionLocked ? "解锁位置，允许拖动" : "锁定桌面位置",
+                       tint:board.positionLocked ? mint : quiet,run:board.changePin)
             ToolButton(icon:board.didRefresh ? "checkmark" : "arrow.clockwise",tip:"重新读取本地记录，不重新执行任务"){
                 board.refresh(manual:true)
             }
@@ -86,25 +132,25 @@ struct Widget: View {
     func schedule(_ first: NextTask) -> some View {
         VStack(spacing:0) {
             ZStack(alignment:.leading) {
-                HarborArt().frame(width:344,height:148).offset(y:1)
+                HarborArt().frame(width:316,height:136).offset(y:1).saturation(0.58).opacity(0.34)
                 VStack(alignment:.leading,spacing:7) {
                     Text("暂无异常  ·  监测 " + String(board.monitored) + " 项")
-                        .font(.system(size:12,weight:.medium)).foregroundColor(Color(0xC7E2E8))
+                        .font(.system(size:12,weight:.medium)).foregroundColor(Color(0xEAF1FF))
                     Text("接下来").font(.system(size:20,weight:.semibold))
                     Text(first.countdown(now:board.now)).font(.system(size:12,weight:.medium))
                         .foregroundColor(mint).monospacedDigit()
                 }.padding(.leading,17)
-            }.frame(width:344,height:98).clipShape(RoundedRectangle(cornerRadius:15,style:.continuous))
+            }.frame(width:316,height:90).clipShape(RoundedRectangle(cornerRadius:15,style:.continuous))
             Spacer().frame(height:6)
-            if board.upcoming.count <= 3 || forPrint {
-                nextRows
+            if forPrint {
+                nextRows.frame(maxHeight:.infinity,alignment:.top)
             } else {
-                ScrollView(showsIndicators:true) { nextRows }
+                ScrollView(showsIndicators:false) { nextRows }
             }
         }
     }
     var nextRows: some View {
-        let list = forPrint ? Array(board.upcoming.prefix(3)) : board.upcoming
+        let list = forPrint ? Array(board.upcoming.prefix(4)) : board.upcoming
         let snapshot = Date(timeIntervalSince1970: Double(board.now))
         return VStack(spacing:0) {
             ForEach(list.indices,id: \.self) { i in
@@ -112,12 +158,12 @@ struct Widget: View {
                 HStack(spacing:7) {
                     Text(row.timeLabel(now:snapshot)).font(.system(size:12,weight:.medium)).monospacedDigit()
                         .foregroundColor(row.scheduledAt == list.first?.scheduledAt ? mint : quiet)
-                        .frame(width:76,alignment:.leading)
+                        .frame(width:70,alignment:.leading)
                     Text(row.title).lineLimit(1).font(.system(size:13,weight:.medium))
                         .frame(maxWidth:.infinity,alignment:.leading)
                     Text((row.approximate == true ? "约 · " : "") + row.source)
                         .lineLimit(1).font(.system(size:11)).foregroundColor(quiet).fixedSize()
-                }.padding(.horizontal,6).frame(height:38)
+                }.padding(.horizontal,6).frame(height:40)
                     .overlay(alignment:.bottom) {
                         if i != list.indices.last { Color.white.opacity(0.08).frame(height:1) }
                     }
@@ -143,7 +189,7 @@ struct Widget: View {
                         .font(.system(size:13,weight:.medium)).foregroundColor(Color(0xD2E5EF))
                 }.padding(.leading,21).offset(y:-8)
             }
-        }.frame(width:344,height:158).clipShape(RoundedRectangle(cornerRadius:15,style:.continuous))
+        }.frame(width:316,height:158).clipShape(RoundedRectangle(cornerRadius:15,style:.continuous))
     }
     func warning(_ message: String) -> some View {
         Button(action: board.reveal) {
@@ -172,47 +218,165 @@ struct Widget: View {
                 .font(.system(size:11)).monospacedDigit().lineLimit(1)
         }
     }
+    func outcomeLine(_ result: Outcome) -> some View {
+        HStack(spacing:5) {
+            Image(systemName:result.symbol)
+            Text(result.label).fontWeight(.semibold).fixedSize()
+            Text("· " + result.detail).foregroundColor(light).lineLimit(1)
+            Spacer(minLength:0)
+            if !result.stamp.isEmpty { Text(result.stamp).monospacedDigit().fixedSize() }
+        }.font(.system(size:11)).foregroundColor(result.tint)
+            .padding(.horizontal,7).frame(height:23)
+            .background(result.tint.opacity(0.10),in:RoundedRectangle(cornerRadius:7))
+            .help(result.label + " · " + result.detail)
+    }
+    func requestButton(_ item: Incident, _ route: RequestRoute) -> some View {
+        let sending = board.busy == item.id
+        let sent = !route.receipt.isEmpty
+        let handoff = !sent && route.feedback?.code == "blocked" && board.selected == nil
+        let tone = sent ? quiet : (route.retry ? amber : mint)
+        return Button {
+            if sent { board.openChat(item) }
+            else if handoff { board.handoff(item,shown:route) }
+            else { board.sendRequest(item,shown:route) }
+        } label: {
+            Label(sending ? "连接中…" : (handoff ? "复制并打开" : route.label),
+                  systemImage:sent ? "arrow.up.right" : (handoff ? "doc.on.doc" : "paperplane.fill"))
+                .font(.system(size:11,weight:.semibold))
+                .padding(.horizontal,9).padding(.vertical,7)
+                .foregroundColor(tone).background(tone.opacity(0.13),in:Capsule())
+        }.buttonStyle(.plain).disabled(board.busy != nil)
+         .help(handoff ? "仅复制请求并打开原对话，需要你粘贴发送" : sent ? "打开对话核对结果" : "点击即发送给「" + route.destination + "」\n" + route.prompt)
+    }
+    func markButton(_ item: Incident) -> some View {
+        Button { board.mark(item) } label: {
+            Label(board.history ? "恢复" : "已处理",systemImage: board.history ? "arrow.uturn.backward" : "checkmark")
+                .font(.system(size:11,weight:.semibold)).padding(.horizontal,9).padding(.vertical,7)
+                .foregroundColor(mint).background(mint.opacity(0.12),in:Capsule())
+        }.buttonStyle(.plain).disabled(board.busy == item.id)
+         .help(board.history ? "将提醒放回待处理" : "仅标记为已处理，不重跑任务")
+    }
     func row(_ item: Incident) -> some View {
-        VStack(alignment:.leading,spacing:6) {
+        let target = board.route(item)
+        return VStack(alignment:.leading,spacing:6) {
             badge(item)
             HStack(spacing:5) {
                 Button { board.selected = item.id } label: {
-                    VStack(alignment:.leading,spacing:5) {
-                        Text(item.title).font(.system(size:15,weight:.semibold)).lineLimit(1)
-                        Text(item.action).font(.system(size:12)).foregroundColor(quiet).lineLimit(1)
-                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("查看详情 · "+item.title)
-                Button { board.mark(item) } label: {
-                    Label(board.history ? "恢复" : "已处理",systemImage: board.history ? "arrow.uturn.backward" : "checkmark")
-                        .font(.system(size:11,weight:.semibold)).padding(.horizontal,10).padding(.vertical,7)
-                        .foregroundColor(mint).background(mint.opacity(0.12),in:Capsule())
-                }.buttonStyle(.plain).help(board.history ? "将提醒放回待处理" : "仅标记为已处理，不重跑任务")
+                    Text(item.title).font(.system(size:15,weight:.semibold)).lineLimit(1)
+                        .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("查看详情与请求内容 · "+item.title)
+                if let r = target, !board.history && r.receipt.isEmpty {
+                    requestButton(item,r)
+                }
+                markButton(item)
             }
-        }.padding(.horizontal,14).frame(height:105)
-            .background(Color.white.opacity(0.055),in:RoundedRectangle(cornerRadius:14))
-            .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.white.opacity(0.06)))
+            if let r = target {
+                if board.busy == item.id {
+                    Text("正在连接 · 短暂占用时会自动再试连接").font(.system(size:11)).foregroundColor(amber)
+                } else if let result = r.feedback { outcomeLine(result) }
+                HStack(spacing:6) {
+                Button { board.openChat(item) } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:"arrow.up.right.square")
+                        Text("打开对话").fixedSize()
+                        Text("· " + (board.actionNote[item.id] ?? r.destination))
+                            .foregroundColor(quiet).lineLimit(1)
+                    }.font(.system(size:11.5)).foregroundColor(mint)
+                }.buttonStyle(.plain).help(board.actionNote[item.id] ?? "打开「" + r.destination + "」，不发送")
+                    if r.feedback?.code == "blocked" && r.receipt.isEmpty && !board.history {
+                        Spacer(minLength:0)
+                        Button("重试发送") { board.sendRequest(item,shown:r) }
+                            .buttonStyle(.plain).foregroundColor(amber).font(.system(size:11,weight:.semibold))
+                            .fixedSize().disabled(board.busy != nil).help("重新连接，空闲后发送一次")
+                    }
+                }
+            } else {
+                Button { board.selected = item.id } label: {
+                    Text(item.action).font(.system(size:12)).foregroundColor(quiet).lineLimit(1)
+                }.buttonStyle(.plain)
+            }
+        }.padding(.horizontal,14).frame(height:target?.feedback == nil ? 101 : 124)
+            .background(Color.white.opacity(0.075),in:RoundedRectangle(cornerRadius:17))
+            .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(Color.white.opacity(0.06)))
     }
     func detail(_ item: Incident) -> some View {
-        VStack(alignment:.leading,spacing:11) {
+        let target = board.route(item)
+        return VStack(alignment:.leading,spacing:10) {
             badge(item)
-            ScrollView {
-                VStack(alignment:.leading,spacing:8) {
-                    Text(item.title).font(.system(size:16,weight:.semibold)).textSelection(.enabled)
-                    Text(item.action).font(.system(size:13)).foregroundColor(quiet).lineSpacing(2)
-                }.frame(maxWidth:.infinity,alignment:.leading)
+            Text(item.title).font(.system(size:16,weight:.semibold)).lineLimit(2).textSelection(.enabled)
+            if let r = target {
+                Button { board.openChat(item) } label: {
+                    Label("打开对话 · " + r.destination,systemImage:"arrow.up.right.square")
+                        .lineLimit(1).foregroundColor(mint).font(.system(size:12))
+                }.buttonStyle(.plain)
+                if board.busy == item.id {
+                    Text("正在连接 · 短暂占用时会自动再试连接").font(.system(size:11)).foregroundColor(amber)
+                } else if let result = r.feedback { outcomeLine(result) }
+                if let note = board.actionNote[item.id] {
+                    Text(note).foregroundColor(amber).font(.system(size:11)).lineLimit(2)
+                } else if r.receipt.isEmpty {
+                    Text("点击发送会开启一轮 Codex 对话").foregroundColor(amber).font(.system(size:11))
+                }
             }
-            HStack {
-                Button(board.copied ? "已复制" : "复制任务名") { board.copy(item) }
+            let body = Text(target.flatMap {
+                if ["sent","unknown","manual"].contains($0.receipt) {
+                    return "上方是本次请求的进度。请到原对话查看完整回复，确认后再点已处理。"
+                }
+                return $0.receipt == "locked" ? "状态已变化或暂不可用，请直接查看原对话。" : $0.prompt
+            } ?? item.action)
+                .font(.system(size:12)).foregroundColor(quiet).lineSpacing(3)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            if forPrint {
+                body.frame(maxHeight:.infinity,alignment:.topLeading)
+            } else {
+                ScrollView { body.textSelection(.enabled) }
+            }
+            HStack(spacing:6) {
+                Button(board.copied ? "已复制" : (target?.receipt.isEmpty != true ? "复制任务名" : "复制请求")) {
+                    board.copy(item, request:target?.receipt.isEmpty == true)
+                }.buttonStyle(.plain).font(.system(size:12)).foregroundColor(quiet)
                 Spacer()
-                Button(board.history ? "恢复为待处理" : "标记为已处理") { board.mark(item) }
-                    .buttonStyle(.borderedProminent).tint(Color(0x147761))
+                if let r = target, !board.history { requestButton(item,r) }
+                markButton(item)
             }
-        }.padding(14).background(Color.white.opacity(0.05),in:RoundedRectangle(cornerRadius:14))
+        }.padding(14).background(Color.white.opacity(0.05),in:RoundedRectangle(cornerRadius:17))
     }
+    var resultRows: some View {
+        VStack(spacing:8) {
+            ForEach(board.log) { row in
+                Button { board.openResult(row) } label: {
+                    VStack(alignment:.leading,spacing:7) {
+                        HStack(spacing:5) {
+                            Text(row.title).font(.system(size:14,weight:.semibold)).lineLimit(1)
+                            Spacer(minLength:0)
+                            Image(systemName:"arrow.up.right").foregroundColor(mint)
+                        }
+                        Text((row.retry ? "重试" : "核对") + "  ·  原计划 " + board.formatted(row.scheduled))
+                            .font(.system(size:11)).monospacedDigit().foregroundColor(quiet)
+                        outcomeLine(row.info)
+                    }.padding(.horizontal,12).frame(height:98)
+                        .background(Color.white.opacity(0.075),in:RoundedRectangle(cornerRadius:17))
+                }.buttonStyle(.plain).help("查看原对话 · " + row.info.detail)
+            }
+        }
+    }
+
     var footer: some View {
         HStack(spacing:7) {
             Circle().fill(board.alarm == nil ? mint : amber).frame(width:6,height:6)
-            Text(board.lastCheck).font(.system(size:12)).monospacedDigit().foregroundColor(quiet)
+            Text(board.lastCheck).font(.system(size:11)).monospacedDigit().foregroundColor(quiet)
+            if !board.preview {
+                Spacer(minLength:0)
+                Button { if board.showLog { board.showLog = false } else { board.showResults() } } label: {
+                    HStack(spacing:4) {
+                        Image(systemName:"tray.full")
+                        Text(board.showLog ? "返回" : "处理结果")
+                        if board.unreadCount > 0 {
+                            Text(String(board.unreadCount)).fontWeight(.bold)
+                        }
+                    }.font(.system(size:12)).foregroundColor(board.unreadCount > 0 ? amber : mint)
+                }.buttonStyle(.plain).help("查看发送进度和最终结果")
+            }
             Spacer()
             Button { board.flip() } label: {
                 HStack(spacing:5) {

@@ -63,6 +63,7 @@ struct Widget: View {
     var body: some View {
         VStack(spacing:0) {
             header.frame(height:48)
+            if home { counts.frame(height:32).padding(.bottom,8) }
             if let alarm = board.alarm, !board.items.isEmpty, !board.showLog {
                 warning(alarm)
             }
@@ -76,11 +77,17 @@ struct Widget: View {
                 }
             } else if let item = board.items.first(where: { $0.id == board.selected }) {
                 detail(item)
+            } else if home && board.chatTab != 0 {
+                if forPrint { conversationList.frame(maxHeight:.infinity,alignment:.top) }
+                else { ScrollView(.vertical,showsIndicators:false) { conversationList } }
+            } else if !board.history && !board.preview && (!board.running.isEmpty || board.unreadCount > 0) {
+                if forPrint { activity.frame(maxHeight:.infinity,alignment:.top) }
+                else { ScrollView(.vertical,showsIndicators:false) { activity } }
             } else if let first = board.upcoming.first {
                 schedule(first)
             } else if board.items.isEmpty {
                 empty.frame(maxHeight:.infinity)
-            } else if forPrint || (board.items.count<=2 && board.alarm == nil) {
+            } else if (!home && (forPrint || (board.items.count<=2 && board.alarm == nil))) || (forPrint && board.items.count == 1) {
                 rows.frame(maxHeight:.infinity,alignment:.top)
             } else {
                 ScrollView(.vertical,showsIndicators:false) { rows }
@@ -129,6 +136,97 @@ struct Widget: View {
             ToolButton(icon:"ellipsis",tip:"更多选项",run:board.showMenu)
         }.padding(.horizontal,4)
     }
+    var home: Bool {
+        !board.history && !board.preview && !board.showLog && board.selected == nil
+    }
+    func chatButton(_ tab: Int) -> some View {
+        let count = board.chats.map { rows in rows.filter { tab == 1 ? $0.active : $0.unread }.count }
+        return Button {
+            board.chatTab = board.chatTab == tab ? 0 : tab
+            board.updateChats()
+        } label: {
+            HStack(spacing:5) {
+                Image(systemName:tab == 1 ? "waveform" : "envelope")
+                Text(tab == 1 ? "正在处理" : "未读对话")
+                Text(count.map { String($0) } ?? "—").bold()
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
+             .background(.white.opacity(board.chatTab == tab ? 0.16 : 0),in:RoundedRectangle(cornerRadius:11))
+        }.buttonStyle(.plain).foregroundColor(tab == 2 && (count ?? 0)>0 ? amber : light)
+    }
+    var counts: some View {
+        HStack(spacing:0) {
+            Text("Codex").font(.system(size:11,weight:.bold)).padding(.leading,10)
+            chatButton(1)
+            Color.white.opacity(0.23).frame(width:1,height:15)
+            chatButton(2)
+        }.font(.system(size:12,weight:.medium)).monospacedDigit()
+            .frame(maxHeight:.infinity)
+            .background(.white.opacity(0.12),in:RoundedRectangle(cornerRadius:12))
+    }
+    var conversationList: some View {
+        let active = board.chatTab == 1
+        let rows = (board.chats ?? []).filter { active ? $0.active : $0.unread }
+        return VStack(spacing:6) {
+            HStack {
+                Text(active ? "正在处理的对话" : "未读对话").fontWeight(.semibold)
+                Spacer()
+                Button("返回首页") { board.chatTab = 0 }.buttonStyle(.plain)
+            }.font(.system(size:12)).padding(.vertical,5)
+            if rows.isEmpty {
+                Text(board.chats == nil ? "暂时无法读取 Codex" : "暂无符合条件的对话").font(.system(size:12))
+            }
+            ForEach(rows) { chat in
+                Button {
+                    if let url = URL(string:"codex://threads/"+chat.id) { NSWorkspace.shared.open(url) }
+                } label: {
+                    HStack {
+                        Text(chat.name).lineLimit(1)
+                        Spacer()
+                        Image(systemName:"arrow.up.right")
+                    }.padding(.horizontal,10).frame(height:36)
+                     .background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:10))
+                }.buttonStyle(.plain).font(.system(size:13)).help(chat.name)
+            }
+        }.padding(.horizontal,2)
+    }
+    var activity: some View {
+        let active = board.running
+        let unseen = board.log.filter { $0.unread && $0.info.code != "running" }
+        return VStack(alignment:.leading,spacing:9) {
+            if !active.isEmpty {
+                Text("任务执行中").font(.system(size:12,weight:.semibold))
+                ForEach(active.indices,id: \.self) { i in
+                    let task = active[i]
+                    HStack {
+                        Text(task.title).font(.system(size:13,weight:.semibold)).lineLimit(1)
+                        Spacer(minLength:4)
+                        Text(task.source + " · " + board.formatted(task.scheduledAt,compact:true))
+                            .foregroundColor(quiet).font(.system(size:11)).monospacedDigit()
+                    }.padding(.horizontal,10).frame(height:36)
+                        .background(.white.opacity(0.12),in:RoundedRectangle(cornerRadius:12))
+                        .help(task.title + " · 排程或请求时间")
+                }
+            }
+            if !unseen.isEmpty {
+                Button { board.showResults() } label: {
+                    VStack(alignment:.leading,spacing:8) {
+                        ForEach(Array(unseen.prefix(2))) { entry in
+                            HStack {
+                                Text(entry.title).lineLimit(1)
+                                Spacer(minLength:4)
+                                Text(entry.info.label).foregroundColor(entry.info.tint)
+                            }.font(.system(size:12,weight:.medium))
+                        }
+                    }.padding(11).background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+                }.buttonStyle(.plain)
+            }
+            if !board.items.isEmpty { rows }
+            else if !board.upcoming.isEmpty {
+                Text("接下来").font(.system(size:13,weight:.semibold))
+                nextRows
+            }
+        }.padding(.horizontal,2)
+    }
     func schedule(_ first: NextTask) -> some View {
         VStack(spacing:0) {
             ZStack(alignment:.leading) {
@@ -150,7 +248,7 @@ struct Widget: View {
         }
     }
     var nextRows: some View {
-        let list = forPrint ? Array(board.upcoming.prefix(4)) : board.upcoming
+        let list = forPrint ? Array(board.upcoming.prefix(board.running.isEmpty && board.unreadCount == 0 ? 3 : 2)) : board.upcoming
         let snapshot = Date(timeIntervalSince1970: Double(board.now))
         return VStack(spacing:0) {
             ForEach(list.indices,id: \.self) { i in

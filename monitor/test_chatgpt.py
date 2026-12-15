@@ -64,6 +64,13 @@ class ChatGPTTests(unittest.TestCase):
             self.state["seen"][token] = event["severity"]
         return self.feed["events"]
 
+    def test_live_only(self):
+        self.scan(START, task())
+        self.scan(DUE+10, task(due=NEXT,runs=[(DUE,"in_progress")]))
+        self.assertEqual(self.feed["running"][0]["source"],"ChatGPT")
+        self.scan(DUE+20, task(due=NEXT,runs=[(DUE,"completed")]))
+        self.assertFalse(self.feed.get("running"))
+
     def test_inventory_excludes_paused_finished_and_disabled(self):
         disabled = task("disabled")
         disabled["is_enabled"] = False

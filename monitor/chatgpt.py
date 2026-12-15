@@ -194,6 +194,8 @@ def merge(state, feed, alerts, now, cli, directory, fetch=query):
             token = "chatgpt/" + key + "@" + str(at)
             if events.get(token, {}).get("severity") == "failure":
                 continue
+            if active and status == "in_progress" and 0 <= now-at < 21600:
+                feed.setdefault("running", []).append(dict(source="ChatGPT", title=title, scheduledAt=at))
             if status == "failed":
                 severity, reason = "failure", "执行失败"
             elif status in ("completed", "no_update") or (status == "in_progress" and now-at < 21600):

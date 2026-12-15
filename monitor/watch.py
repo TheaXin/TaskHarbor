@@ -438,6 +438,7 @@ def build_feed(state, now, options, errors, items):
         ):
             pending[token] = event
     alerts = {}
+    running = []
     observed = set()
     for key, name, at, value, submitted in items:
         if at < cutoff:
@@ -445,6 +446,9 @@ def build_feed(state, now, options, errors, items):
         slot_key = "/".join(key.split("/")[:2])
         slot_token = slot_key + "@" + str(at)
         observed.add(slot_token)
+        if value == "running" and -900 <= now-at < 21600:
+            running.append(dict(source="Mac" if key.startswith("mac/") else "Codex",
+                                title=name, scheduledAt=at))
         # A wake-up grace period applies to new alerts only.
         grace = 0 if slot_token in previous else state["grace"]
         detail = describe(key, name, at, value, now, grace, options.get("hints", {}))
@@ -485,7 +489,7 @@ def build_feed(state, now, options, errors, items):
     feed = dict(
         version=1, updatedAt=now,
         monitored=state.get("count", 0) + (2 if options.get("daily_dir") else 0),
-        issues=issues, events=events
+        issues=issues, events=events, running=running
     )
     return feed, alerts
 

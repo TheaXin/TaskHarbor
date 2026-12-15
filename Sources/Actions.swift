@@ -149,7 +149,7 @@ struct ResultRecord: Decodable, Identifiable {
     var stamp: String { info.code + "-" + String(info.at) }
     var seenKey: String { "viewed-" + key }
     var shownKey: String { "presented-" + key }
-    var unread: Bool { UserDefaults.standard.string(forKey:seenKey) != stamp }
+    var unread: Bool { info.code != "running" && UserDefaults.standard.string(forKey:seenKey) != stamp }
 }
 
 struct Dashboard: Decodable {
@@ -226,7 +226,6 @@ extension Board {
         showLog = true
         unreadCount = 0
         for r in log { UserDefaults.standard.set(r.stamp,forKey:r.seenKey) }
-        statusChanged()
     }
 
     func readResults(_ fresh: Dashboard) {
@@ -234,12 +233,11 @@ extension Board {
         log = fresh.history
         unreadCount = log.filter { $0.unread }.count
         guard !preview, root == Self.home else { return }
-        for entry in log.reversed() where entry.unread {
+        for entry in log.reversed() where entry.unread || entry.info.code == "running" {
             if entry.info.code == "running" && entry.info.at > 0 && now - entry.info.at >= 120 { continue }
             if UserDefaults.standard.string(forKey:entry.shownKey) == entry.stamp { continue }
             announce(entry)
         }
-        statusChanged()
     }
 
     func loadRoutes(_ snapshot: Feed?, manual: Bool) {

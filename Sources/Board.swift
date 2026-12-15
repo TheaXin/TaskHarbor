@@ -13,6 +13,21 @@ import AppKit
     @Published var routes: [String:RequestRoute] = [:]
     @Published var busy: String?
     @Published var actionNote: [String:String] = [:]
+    @Published var chats: [DesktopChat]?
+    @Published var chatTab: Int = 0
+    private var readingChats = false
+    func updateChats() {
+        guard root == Self.home, !readingChats else { return }
+        readingChats = true
+        Task {
+            let fresh = await Task.detached(priority:.utility) {
+                DesktopChat.read(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"),
+                                 now:Int(Date().timeIntervalSince1970))
+            }.value
+            self.chats = fresh
+            self.readingChats = false
+        }
+    }
     @Published var log: [ResultRecord] = []
     @Published var unreadCount = 0
     @Published var showLog = false
@@ -32,6 +47,18 @@ import AppKit
     @Published var autoStart = false
     var showMenu: () -> Void = {}
     @Published private(set) var now = Int(Date().timeIntervalSince1970)
+    var running: [NextTask] {
+        var list: [NextTask] = []
+        if let f = feed, (0...900).contains(now-f.updatedAt), problem == nil {
+            list = (f.running ?? []).filter { (-900..<21600).contains(now-$0.scheduledAt) }
+        }
+        if (0...150).contains(now-lastResultCheck), routeVersion != nil {
+            for entry in log where entry.info.code == "running" && entry.info.waiting {
+                list.append(NextTask(source:entry.retry ? "重试" : "核对",title:entry.title,scheduledAt:entry.at))
+            }
+        }
+        return list.sorted { $0.scheduledAt > $1.scheduledAt }
+    }
     var upcoming: [NextTask] {
         guard !history, !preview, problem == nil, items.isEmpty else { return [] }
         return NextTask.nearest(feed?.upcoming ?? [], after: now)
@@ -39,7 +66,7 @@ import AppKit
     var chatLabel: String? {
         guard !preview, let cloud = feed?.chatgpt else { return nil }
         if cloud.mode == "live" && now - cloud.checkedAt < (cloud.active == 0 ? 4800 : 1500) {
-            return "ChatGPT " + String(cloud.active) + " 项"
+            return "GPT 排程 " + String(cloud.active) + " 项"
         }
         if cloud.mode == "snapshot" { return "ChatGPT 快照" }
         return "ChatGPT 待同步"
@@ -49,7 +76,6 @@ import AppKit
         return "ChatGPT 上次核对 " + formatted(cloud.checkedAt) + " · 活动 " + String(cloud.active) + " 项"
     }
     let panelHeight: CGFloat = 344
-    var statusChanged: () -> Void = {}
     var changePin: () -> Void = {}
     var changeLogin: () -> Void = {}
 
@@ -82,9 +108,9 @@ import AppKit
     }
 
     func refresh(manual: Bool = false) {
+        updateChats()
         defer {
             loadRoutes(feed,manual:manual)
-            statusChanged()
             if manual {
                 didRefresh = true
                 DispatchQueue.main.asyncAfter(deadline: .now()+1.3) { self.didRefresh = false }
@@ -102,6 +128,7 @@ import AppKit
             try store.merge(snapshot)
             if store.open.contains(where: { !previous.contains($0.id) }) {
                 history = false
+                chatTab = 0
                 preview = false
                 selected = nil
             }
@@ -123,7 +150,6 @@ import AppKit
                 if history { previewDone.remove(incident.id) } else { previewDone.insert(incident.id) }
             } else { try store.setHandled(incident.id, !history) }
             selected = nil
-            statusChanged()
         } catch { problem = error.localizedDescription }
     }
     func flip() { showLog = false; selected = nil; history.toggle() }
@@ -155,5 +181,53 @@ import AppKit
     func reveal() {
         let path = FileManager.default.fileExists(atPath:source.path) ? source : root
         NSWorkspace.shared.open(path)
+    }
+}
+import Foundation
+import SQLite3
+
+struct DesktopChat: Identifiable {
+    let id: String
+    let name: String
+    let active: Bool
+    let unread: Bool
+
+    // Use only display names and receipts, never the prompt or message body.
+    static func read(directory: URL, now: Int) -> [DesktopChat]? {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        let path = directory.appendingPathComponent("state_5.sqlite").path
+        guard sqlite3_open_v2(path,&db,SQLITE_OPEN_READONLY | SQLITE_OPEN_URI,nil) == SQLITE_OK else { return nil }
+        sqlite3_busy_timeout(db,250)
+        let history = directory.appendingPathComponent("thread_history_1.sqlite").absoluteString + "?mode=ro"
+        guard sqlite3_exec(db,"PRAGMA query_only=ON; ATTACH DATABASE '" + history.replacingOccurrences(of:"'",with:"''") + "' AS hist",nil,nil,nil) == SQLITE_OK else { return nil }
+        let query = """
+        SELECT t.id, substr(t.name,1,80), r.first_unread_turn IS NOT NULL,
+               h.status='inProgress' AND h.completed_at IS NULL AND h.started_at BETWEEN ?1 AND ?2
+        FROM threads t LEFT JOIN thread_read_receipts r ON r.thread_id=t.id
+        LEFT JOIN hist.thread_turns h ON h.rowid=(
+          SELECT x.rowid FROM hist.thread_turns x WHERE x.thread_id=t.id ORDER BY x.rollout_ordinal DESC LIMIT 1)
+        WHERE t.archived=0 AND t.source='vscode' AND coalesce(t.thread_source,'')!='subagent'
+        AND (r.first_unread_turn IS NOT NULL OR h.status='inProgress')
+        ORDER BY h.started_at DESC
+        """
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db,query,-1,&stmt,nil) == SQLITE_OK else { return nil }
+        sqlite3_bind_int64(stmt,1,Int64(now-21600))
+        sqlite3_bind_int64(stmt,2,Int64(now+30))
+        var rows = [DesktopChat]()
+        while true {
+            let rc = sqlite3_step(stmt)
+            if rc == SQLITE_DONE { return rows }
+            guard rc == SQLITE_ROW else { return nil }
+            let active = sqlite3_column_int(stmt,3) == 1
+            let unread = sqlite3_column_int(stmt,2) == 1
+            guard active || unread, let raw = sqlite3_column_text(stmt,0) else { continue }
+            let id = String(cString:raw)
+            guard UUID(uuidString:id) != nil else { continue }
+            let name = sqlite3_column_text(stmt,1).map { String(cString:$0) } ?? ""
+            rows.append(DesktopChat(id:id,name:name.isEmpty ? "对话 " + id.prefix(8) : name,active:active,unread:unread))
+        }
     }
 }

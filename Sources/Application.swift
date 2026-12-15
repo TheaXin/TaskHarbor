@@ -12,8 +12,8 @@ private final class HarborPanel: NSPanel {
     private let presenter = ResultPresenter()
     private var board: Board!
     private var panel: HarborPanel!
-    private var status: NSStatusItem!
     private var watcher: DispatchSourceFileSystemObject?
+    private var chatClock: Timer?
     private var heartbeat: Timer?
     private var positioning = false
 
@@ -29,13 +29,9 @@ private final class HarborPanel: NSPanel {
         board = Board(root:root,source:path)
         board.positionLocked = defaults.object(forKey:"positionLocked") as? Bool ?? true
         board.autoStart = SMAppService.mainApp.status == .enabled
-        status = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-        status.button?.target = self
-        status.button?.action = #selector(reveal)
         board.showMenu = { [weak self] in self?.options() }
         board.changePin = { [weak self] in self?.togglePin() }
         board.changeLogin = { [weak self] in self?.toggleLogin() }
-        board.statusChanged = { [weak self] in self?.refreshStatus() }
         board.announce = { [weak self] record in
             self?.presenter.show(record) { [weak self] in
                 self?.reveal()
@@ -43,6 +39,9 @@ private final class HarborPanel: NSPanel {
             }
         }
         board.refresh()
+        chatClock = Timer.scheduledTimer(withTimeInterval:10,repeats:true) { [weak self] _ in
+            DispatchQueue.main.async { self?.board.updateChats() }
+        }
         let initial = NSRect(x:0,y:0,width:344,height:height)
         panel = HarborPanel(contentRect:initial,styleMask:[.borderless,.nonactivatingPanel],
                             backing:.buffered,defer:false)
@@ -124,6 +123,7 @@ private final class HarborPanel: NSPanel {
     }
     func windowDidResignKey(_ notification:Notification) { applyPlacement() }
     @objc func reveal() {
+        board.chatTab = 0
         board.showLog = false
         board.refresh()
         if board.realOpen > 0 {
@@ -146,7 +146,7 @@ private final class HarborPanel: NSPanel {
             board.history ? "返回待处理" : "查看已处理",
             "打开本机记录目录", "",
             board.autoStart ? "关闭登录时打开" : "登录时打开",
-            "隐藏到菜单栏", "退出任务港"
+            "隐藏小窗（重新打开任务港恢复）", "退出任务港"
         ]
         for (index, title) in items.enumerated() {
             if title.isEmpty { menu.addItem(.separator()); continue }
@@ -186,17 +186,7 @@ private final class HarborPanel: NSPanel {
             alert.runModal()
         }
     }
-    private func refreshStatus() {
-        guard let b = status?.button else { return }
-        let count = board.realOpen
-        let symbol = count>0 ? "exclamationmark.triangle.fill" :
-            (board.problem != nil ? "exclamationmark.circle" : "water.waves")
-        b.image = NSImage(systemSymbolName:symbol,accessibilityDescription:"任务港")
-        b.image?.isTemplate = true
-        b.imagePosition = .imageLeading
-        b.title = (count>0 ? " \(count)" : "") + (board.unreadCount > 0 ? " •" : "")
-        b.toolTip = "任务港 · \(count) 项待处理" + (board.problem.map { " · "+$0 } ?? "")
-    }
+
 }
 
 @main struct TaskHarbor {
@@ -227,6 +217,8 @@ private final class HarborPanel: NSPanel {
         }
         let board = Board(root:folder)
         let now = Int(Date().timeIntervalSince1970)
+        board.chats = [DesktopChat(id:UUID().uuidString,name:"整理会议记录",active:true,unread:false),
+                       DesktopChat(id:UUID().uuidString,name:"项目进度回顾",active:false,unread:true)]
         let feed = Feed(version:1,updatedAt:now,monitored:12,issues:[],events:[],upcoming:[
             NextTask(source:"ChatGPT",title:"每日资讯摘要",scheduledAt:now+900),
             NextTask(source:"Mac",title:"整理下载文件夹",scheduledAt:now+1800),
@@ -236,6 +228,23 @@ private final class HarborPanel: NSPanel {
         board.refresh()
         precondition(board.problem == nil && board.totalOpen == 0 && board.upcoming.count == 3)
         try save(Widget(board:board,forPrint:true),".build/clear.png")
+        board.chatTab = 2
+        try save(Widget(board:board,forPrint:true),".build/chats.png")
+        board.chatTab = 0
+        var live = feed
+        live.running = [NextTask(source:"Codex",title:"整理会议记录",scheduledAt:now-120)]
+        try JSONEncoder().encode(live).write(to:monitor.appendingPathComponent("feed.json"))
+        board.refresh()
+        let done = Outcome(code:"success",label:"重试成功",detail:"已核实",at:now,waiting:false)
+        board.log = [ResultRecord(key:"sample-live",ident:"demo",thread:"",title:"桌面整理",scheduled:now-600,at:now-300,retry:true,info:done)]
+        board.unreadCount = 1
+        precondition(board.running.count == 1)
+        try save(Widget(board:board,forPrint:true),".build/activity.png")
+        board.log = []
+        board.unreadCount = 0
+        try JSONEncoder().encode(feed).write(to:monitor.appendingPathComponent("feed.json"))
+        board.refresh()
+        precondition(board.running.isEmpty)
         board.demo()
         try save(Widget(board:board,forPrint:true),".build/review.png")
         precondition(board.upcoming.isEmpty)

@@ -108,7 +108,9 @@ class MonitorTests(unittest.TestCase):
         self.assertFalse(self.tick(8000)["events"])
         self.assertFalse(self.tick(8900)["events"])
         self.insert("RUNNING", offset=9000)
-        self.assertFalse(self.tick(9800)["events"])
+        current = self.tick(9800)
+        self.assertFalse(current["events"])
+        self.assertEqual([i["source"] for i in current["running"]], ["Codex"])
         self.send.assert_not_called()
 
     def test_retry_pause_and_expiration(self):

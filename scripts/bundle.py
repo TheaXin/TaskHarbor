@@ -9,7 +9,7 @@ Sources/Actions.swift Sources/Application.swift Sources/Board.swift Sources/Harb
 Tests/InboxTests.swift
 monitor/requests_local.py monitor/test_requests_local.py monitor/watch.py monitor/test_monitor.py monitor/chatgpt.py monitor/test_chatgpt.py monitor/install.py monitor/test_install.py
 scripts/build.sh scripts/package.sh scripts/test.sh scripts/swiftc.sh scripts/bundle.py
-Docs/feed.md Docs/clear.png Docs/review.png Docs/requests.png Docs/results.png Docs/notice.png
+Docs/feed.md Docs/clear.png Docs/review.png Docs/requests.png Docs/results.png Docs/notice.png Docs/chats.png Docs/activity.png
 """.split()
 
 

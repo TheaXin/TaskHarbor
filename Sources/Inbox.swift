@@ -73,6 +73,7 @@ struct Feed: Codable {
     let events: [Incident]
     var upcoming: [NextTask]? = nil
     var chatgpt: ChatStatus? = nil
+    var running: [NextTask]? = nil
 }
 
 private enum InboxFailure: LocalizedError {

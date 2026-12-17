@@ -14,7 +14,16 @@ import AppKit
     @Published var busy: String?
     @Published var actionNote: [String:String] = [:]
     @Published var chats: [DesktopChat]?
-    @Published var chatTab: Int = 0
+    static let tabs = ["待处理","进行中","未读","待办","定时任务"]
+    static func savedOrder() -> [Int] {
+        let standard = Array(tabs.indices)
+        guard let ids=UserDefaults.standard.array(forKey:"widgetTabOrder") as? [Int],
+              ids.sorted()==standard else {return standard}
+        return ids
+    }
+    @Published var tabOrder = Board.savedOrder()
+    @Published var scheduleArt = !UserDefaults.standard.bool(forKey:"hideScheduleArt")
+    @Published var chatTab: Int = Board.savedOrder().first ?? 0
     private var readingChats = false
     func updateChats() {
         guard root == Self.home, !readingChats else { return }
@@ -24,13 +33,13 @@ import AppKit
                 DesktopChat.read(directory:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"),
                                  now:Int(Date().timeIntervalSince1970))
             }.value
-            self.chats = fresh
+            if self.chats?.map({$0.id + String($0.active)}) != fresh?.map({$0.id + String($0.active)}) { WorkHub.launch("capture") }; self.chats = fresh
             self.readingChats = false
         }
     }
     @Published var log: [ResultRecord] = []
     @Published var unreadCount = 0
-    @Published var showLog = false
+
     var announce: (ResultRecord)->Void = { _ in }
     var cycle = 0
     var lastResultCheck = 0
@@ -45,6 +54,7 @@ import AppKit
     @Published var selected: String?
     @Published var copied = false
     @Published var autoStart = false
+    var editLayout: () -> Void = {}
     var showMenu: () -> Void = {}
     @Published private(set) var now = Int(Date().timeIntervalSince1970)
     var running: [NextTask] {
@@ -60,7 +70,7 @@ import AppKit
         return list.sorted { $0.scheduledAt > $1.scheduledAt }
     }
     var upcoming: [NextTask] {
-        guard !history, !preview, problem == nil, items.isEmpty else { return [] }
+        guard !history, !preview, problem == nil else { return [] }
         return NextTask.nearest(feed?.upcoming ?? [], after: now)
     }
     var chatLabel: String? {
@@ -124,14 +134,7 @@ import AppKit
             if let problem = store.loadError { throw problem }
             let data = try Data(contentsOf: file)
             let snapshot = try JSONDecoder().decode(Feed.self, from: data)
-            let previous = Set(store.open.map { $0.id })
             try store.merge(snapshot)
-            if store.open.contains(where: { !previous.contains($0.id) }) {
-                history = false
-                chatTab = 0
-                preview = false
-                selected = nil
-            }
             feed = snapshot
             if down { problem = "检查程序上次运行异常，请核对本机日志" }
             else if Date().timeIntervalSince1970 - Double(snapshot.updatedAt) > 25*60 {
@@ -152,9 +155,9 @@ import AppKit
             selected = nil
         } catch { problem = error.localizedDescription }
     }
-    func flip() { showLog = false; selected = nil; history.toggle() }
+    func flip() { selected = nil; history.toggle() }
     func demo() {
-        showLog = false
+
         selected = nil
         history = false
         previewDone.removeAll()

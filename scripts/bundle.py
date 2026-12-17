@@ -6,7 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = """
 .gitignore Info.plist README.md
 Sources/Actions.swift Sources/Application.swift Sources/Board.swift Sources/HarborArt.swift Sources/Inbox.swift Sources/Widget.swift
-Tests/InboxTests.swift
+Tests/InboxTests.swift Tests/TodoTests.swift Sources/Desk.swift Sources/TodoStore.swift Sources/WidgetPreferences.swift
+hub/capture.py hub/hub.py hub/integration.py hub/test_context.py hub/test_focus.py hub/test_intervention.py hub/test_simple.py hub/understand.py hub/verify.py hub/使用说明.txt
 monitor/requests_local.py monitor/test_requests_local.py monitor/watch.py monitor/test_monitor.py monitor/chatgpt.py monitor/test_chatgpt.py monitor/install.py monitor/test_install.py
 scripts/build.sh scripts/package.sh scripts/test.sh scripts/swiftc.sh scripts/bundle.py
 Docs/feed.md Docs/clear.png Docs/review.png Docs/requests.png Docs/results.png Docs/notice.png Docs/chats.png Docs/activity.png

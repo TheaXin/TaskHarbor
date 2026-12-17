@@ -316,7 +316,7 @@ def daily(options, job, hour, name, start, now, upcoming=None):
                 if line.strip():
                     record = json.loads(line)
                     # A desktop preview is not a receipt. The final line carries last + status.
-                    if "last" not in record and isinstance(record.get("preview"), dict) and record.get("at"):
+                    if "last" not in record and record.get("at") and (isinstance(record.get("preview"), dict) or "cache_preview" in record or "action" in record):
                         continue
                     records[record["last"]] = record
     records[marker["last"]] = marker

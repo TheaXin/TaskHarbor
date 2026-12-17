@@ -222,8 +222,9 @@ extension Board {
 
     func showResults() {
         guard !preview else { return }
-        selected = nil
-        showLog = true
+        Desk.open("处理结果")
+    }
+    func seeResults() {
         unreadCount = 0
         for r in log { UserDefaults.standard.set(r.stamp,forKey:r.seenKey) }
     }
@@ -236,7 +237,7 @@ extension Board {
         for entry in log.reversed() where entry.unread || entry.info.code == "running" {
             if entry.info.code == "running" && entry.info.at > 0 && now - entry.info.at >= 120 { continue }
             if UserDefaults.standard.string(forKey:entry.shownKey) == entry.stamp { continue }
-            announce(entry)
+            if ["failed","blocked","approval","uncertain","unknown"].contains(entry.info.code) { announce(entry) }
         }
     }
 
@@ -291,6 +292,12 @@ extension Board {
     func handoff(_ item: Incident, shown: RequestRoute) {
         guard root == Self.home, !preview, !history, busy == nil, items.contains(item),
               let r = route(item), r == shown, r.receipt.isEmpty, r.feedback?.code == "blocked" else { return }
+        let dialog = NSAlert()
+        dialog.messageText = r.retry ? "确认重试？" : "确认发送只读核对？"
+        dialog.informativeText = "目标：" + r.destination + "\n" + item.title + "\n将消耗对话用量。" + (r.retry ? "可能执行原授权内的文件操作。" : "") + "\n" + r.prompt
+        dialog.addButton(withTitle:"取消")
+        dialog.addButton(withTitle:"确认发送")
+        guard dialog.runModal() == .alertSecondButtonReturn else { return }
         cycle += 1
         busy = item.id
         Task {
@@ -314,6 +321,12 @@ extension Board {
     func sendRequest(_ item: Incident, shown: RequestRoute) {
         guard root == Self.home, !history, busy == nil, items.contains(item),
               let r = route(item), r == shown, r.receipt.isEmpty else { return }
+        let dialog = NSAlert()
+        dialog.messageText = r.retry ? "确认重试？" : "确认发送只读核对？"
+        dialog.informativeText = "目标：" + r.destination + "\n" + item.title + "\n将消耗对话用量。" + (r.retry ? "可能执行原授权内的文件操作。" : "") + "\n" + r.prompt
+        dialog.addButton(withTitle:"取消")
+        dialog.addButton(withTitle:"确认发送")
+        guard dialog.runModal() == .alertSecondButtonReturn else { return }
         cycle += 1
         busy = item.id
         actionNote[item.id] = nil

@@ -1,0 +1,1 @@
+工作台使用本机 Python 3.9 或以上版本，数据保存在 ~/Library/Application Support/TaskHarbor/hub2。公开版未配置自动登记、私人对话或 MCP 授权。手动添加待办不需要模型。
